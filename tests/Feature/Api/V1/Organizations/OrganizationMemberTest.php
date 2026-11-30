@@ -1431,6 +1431,278 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
+# Transfer Ownership
+
+    public function test_active_owner_can_transfer_ownership_to_an_active_member(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerJoinedAt = now()->subDays(20);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+        $memberJoinedAt = now()->subDays(10);
+        $memberMembership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => $memberJoinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $member->id,
+        ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Organization ownership transferred successfully')
+            ->assertJsonPath('data.previous_owner.id', $owner->id)
+            ->assertJsonPath('data.previous_owner.role', 'manager')
+            ->assertJsonPath('data.previous_owner.status', 'active')
+            ->assertJsonPath('data.new_owner.id', $member->id)
+            ->assertJsonPath('data.new_owner.role', 'owner')
+            ->assertJsonPath('data.new_owner.status', 'active');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'manager',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $memberMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $memberJoinedAt,
+        ]);
+    }
+
+    public function test_active_owner_cannot_transfer_ownership_to_an_invited_member(): void
+    {
+        $owner = User::factory()->create();
+        $invitee = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+        $invitation = $organization->members()->create([
+            'user_id' => $invitee->id,
+            'role' => 'member',
+            'status' => 'invited',
+            'joined_at' => null,
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $invitee->id,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['new_owner_id'])
+            ->assertJsonPath('errors.new_owner_id.0', 'Only active members can become owner');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $invitation->id,
+            'organization_id' => $organization->id,
+            'user_id' => $invitee->id,
+            'role' => 'member',
+            'status' => 'invited',
+            'joined_at' => null,
+        ]);
+    }
+
+    public function test_active_owner_cannot_transfer_ownership_to_a_suspended_member(): void
+    {
+        $owner = User::factory()->create();
+        $member = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+        $memberJoinedAt = now()->subDays(10);
+        $suspendedMembership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $memberJoinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $member->id,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['new_owner_id'])
+            ->assertJsonPath('errors.new_owner_id.0', 'Only active members can become owner');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $suspendedMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $memberJoinedAt,
+        ]);
+    }
+
+    public function test_active_owner_cannot_transfer_ownership_to_a_user_from_another_organization(): void
+    {
+        $owner = User::factory()->create();
+        $otherMember = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $otherOrganization = Organization::factory()->create();
+
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+        $otherMembership = $otherOrganization->members()->create([
+            'user_id' => $otherMember->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => now()->subDays(10),
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $otherMember->id,
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseMissing('organization_members', [
+            'organization_id' => $organization->id,
+            'user_id' => $otherMember->id,
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $otherMembership->id,
+            'organization_id' => $otherOrganization->id,
+            'user_id' => $otherMember->id,
+            'role' => 'member',
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_active_owner_cannot_transfer_ownership_to_themselves(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $ownerJoinedAt = now()->subDays(20);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $owner->id,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['new_owner_id'])
+            ->assertJsonPath('errors.new_owner_id.0', 'You are already the owner of this organization');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+    }
+
+    public function test_active_manager_cannot_transfer_ownership(): void
+    {
+        $owner = User::factory()->create();
+        $manager = User::factory()->create();
+        $member = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+        $managerMembership = $organization->members()->create([
+            'user_id' => $manager->id,
+            'role' => 'manager',
+            'status' => 'active',
+            'joined_at' => now()->subDays(15),
+        ]);
+        $memberMembership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => now()->subDays(10),
+        ]);
+
+        $this->actingAs($manager);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => $member->id,
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $managerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $manager->id,
+            'role' => 'manager',
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $memberMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+        ]);
+    }
+
 # My Invitations
 
     public function test_user_can_retrieve_their_pending_invitations(): void

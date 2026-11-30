@@ -250,4 +250,73 @@ class OrganizationMemberController extends Controller
         });
     }
 
+    public function transfer(Request $request, string $organizationId)
+    {
+        $validated = $request->validate([
+            'new_owner_id' => ['required', 'integer', 'exists:users,id'],
+        ]);
+
+        $newOwnerId = $validated['new_owner_id'];
+        $user = $request->user();
+
+        return DB::transaction(function () use ($user, $organizationId, $newOwnerId) {
+
+            // Lock organization row
+            $organization = Organization::query()
+                ->whereKey($organizationId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            // Verify requester is an active owner
+            $requesterMembership = $user->organizationMemberships()
+                ->where('organization_id', $organization->id)
+                ->where('status', 'active')
+                ->where('role', 'owner')
+                ->firstOrFail();
+
+            // Find recipient membership within this organization
+            $recipientMembership = $organization->members()
+                ->where('user_id', $newOwnerId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            // Prevent transferring ownership to yourself
+            if ((int) $recipientMembership->user_id === (int) $requesterMembership->user_id) {
+                throw ValidationException::withMessages([
+                    'new_owner_id' => 'You are already the owner of this organization',
+                ]);
+            }
+
+            // Only active members can become owner
+            if ($recipientMembership->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'new_owner_id' => 'Only active members can become owner',
+                ]);
+            }
+
+            // Transfer ownership
+            $requesterMembership->role = 'manager';
+            $requesterMembership->save();
+
+            $recipientMembership->role = 'owner';
+            $recipientMembership->save();
+
+            return response()->json([
+                'message' => 'Organization ownership transferred successfully',
+                'data' => [
+                    'previous_owner' => [
+                        'id' => $requesterMembership->user_id,
+                        'role' => $requesterMembership->role,
+                        'status' => $requesterMembership->status,
+                    ],
+                    'new_owner' => [
+                        'id' => $recipientMembership->user_id,
+                        'role' => $recipientMembership->role,
+                        'status' => $recipientMembership->status,
+                    ],
+                ],
+            ]);
+        });
+    }
+
 }
