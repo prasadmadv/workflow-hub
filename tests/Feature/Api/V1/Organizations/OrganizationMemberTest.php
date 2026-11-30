@@ -1097,6 +1097,340 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
+# Reactivate Membership
+
+    public function test_active_owner_can_reactivate_a_suspended_member_without_changing_role_or_joined_at(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+
+        $member = User::factory()->create();
+        $joinedAt = now()->subDays(8);
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership reactivated successfully');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_active_owner_cannot_reactivate_their_own_membership(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $joinedAt = now()->subDays(10);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$ownerMembership->id.'/reactivate')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['membership'])
+            ->assertJsonPath('errors.membership.0', 'You cannot reactivate your own membership');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_active_manager_cannot_reactivate_a_member(): void
+    {
+        $manager = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $manager->id,
+            'role' => 'manager',
+            'status' => 'active',
+            'joined_at' => now()->subDays(12),
+        ]);
+
+        $member = User::factory()->create();
+        $joinedAt = now()->subDays(4);
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($manager);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_active_member_cannot_reactivate_another_member(): void
+    {
+        $member = User::factory()->create();
+        $targetMember = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => now()->subDays(12),
+        ]);
+
+        $joinedAt = now()->subDays(4);
+        $targetMembership = $organization->members()->create([
+            'user_id' => $targetMember->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($member);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$targetMembership->id.'/reactivate')
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $targetMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $targetMember->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_guest_cannot_reactivate_a_member(): void
+    {
+        $member = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $joinedAt = now()->subDays(4);
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertUnauthorized();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_owner_cannot_reactivate_membership_belonging_to_another_organization(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+
+        $otherOrganization = Organization::factory()->create();
+        $member = User::factory()->create();
+        $joinedAt = now()->subDays(4);
+        $membership = $otherOrganization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $otherOrganization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'suspended',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_owner_cannot_reactivate_an_already_active_membership(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+
+        $member = User::factory()->create();
+        $joinedAt = now()->subDays(4);
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['membership'])
+            ->assertJsonPath('errors.membership.0', 'Only suspended memberships can be reactivated.');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_owner_cannot_reactivate_an_invited_membership(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+
+        $member = User::factory()->create();
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'invited',
+            'joined_at' => null,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['membership'])
+            ->assertJsonPath('errors.membership.0', 'Only suspended memberships can be reactivated.');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $membership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $member->id,
+            'role' => 'member',
+            'status' => 'invited',
+            'joined_at' => null,
+        ]);
+    }
+
+    public function test_active_owner_can_reactivate_another_suspended_owner(): void
+    {
+        $owner = User::factory()->create();
+        $otherOwner = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerJoinedAt = now()->subDays(20);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+        $otherOwnerJoinedAt = now()->subDays(10);
+        $otherOwnerMembership = $organization->members()->create([
+            'user_id' => $otherOwner->id,
+            'role' => 'owner',
+            'status' => 'suspended',
+            'joined_at' => $otherOwnerJoinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$otherOwnerMembership->id.'/reactivate')
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership reactivated successfully');
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $otherOwnerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $otherOwner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $otherOwnerJoinedAt,
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+    }
+
+    public function test_owner_cannot_reactivate_a_nonexistent_membership(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $ownerJoinedAt = now()->subDays(20);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/999999/reactivate')
+            ->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+    }
+
 # My Invitations
 
     public function test_user_can_retrieve_their_pending_invitations(): void

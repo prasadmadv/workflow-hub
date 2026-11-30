@@ -205,4 +205,49 @@ class OrganizationMemberController extends Controller
         });
     }
 
+    public function reactivate(Request $request, string $organizationId, string $membershipId)
+    {
+        return DB::transaction(function () use ($request, $organizationId, $membershipId) {
+
+            // Lock organization row
+            $organization = Organization::query()
+                ->whereKey($organizationId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            // Verify requester is an active owner
+            $request->user()->organizationMemberships()
+                ->where('organization_id', $organization->id)
+                ->where('status', 'active')
+                ->where('role', 'owner')
+                ->firstOrFail();
+
+            // Find membership within this organization
+            $membershipToReactivate = $organization->members()
+                ->where('id', $membershipId)
+                ->firstOrFail();
+
+            // Prevent self-reactivation
+            if ((string) $membershipToReactivate->user_id === (string) $request->user()->id) {
+                throw ValidationException::withMessages([
+                    'membership' => 'You cannot reactivate your own membership',
+                ]);
+            }
+
+            // Only suspended memberships can be reactivated
+            if ($membershipToReactivate->status !== 'suspended') {
+                throw ValidationException::withMessages([
+                    'membership' => 'Only suspended memberships can be reactivated.',
+                ]);
+            }
+
+            $membershipToReactivate->status = 'active';
+            $membershipToReactivate->save();
+
+            return response()->json([
+                'message' => 'Membership reactivated successfully',
+            ]);
+        });
+    }
+
 }
