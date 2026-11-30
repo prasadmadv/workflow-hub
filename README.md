@@ -1,58 +1,227 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# WorkFlow Hub
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+WorkFlow Hub is a project and development workflow platform in active development for small software teams. Its intended workspace brings organization membership, projects, tasks, and collaboration into one place.
 
-## About Laravel
+The current repository is a Laravel API foundation. Authentication, organization management, and organization membership workflows are implemented. These broader workflows and the frontend are planned but not yet implemented.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Project Introduction
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+Small software teams often spread project details, responsibilities, and progress across disconnected tools. WorkFlow Hub is intended to provide a shared workspace where teams can organize members and coordinate software project work.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+The product is aimed at small development teams, early-stage startups, software agencies, and freelancers coordinating collaborative client work.
 
-## Learning Laravel
+**Current status:** backend development is underway. The repository currently provides authentication, organization, membership, and invitation APIs. Several core domain models and database tables exist, but the corresponding APIs are not yet implemented. A WorkFlow Hub frontend is not included.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+## Engineering Focus
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+- Secure multi-tenant backend architecture.
+- REST API design and versioning.
+- Authentication and authorization.
+- Database integrity and transactional operations.
+- Automated testing and maintainability.
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+These are project engineering priorities; implementation currently covers only the authentication, organization, and membership API areas described below.
 
-## Agentic Development
+## Key Features
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+### Implemented
 
-```bash
-composer require laravel/boost --dev
+- User registration, login, logout, and authenticated API access.
+- Organization creation, listing, retrieval, and updates.
+- Organization member invitations, removal, suspension, and reactivation.
+- Personal invitation listing, acceptance, and decline.
+- Membership role and status data, with owner checks in the organization membership endpoints.
 
-php artisan boost:install
+### Partially implemented
+
+- **Authentication:** session-based registration, login, and logout are present; password reset and user profile management are not.
+- **Authorization:** selected organization and membership operations check active owner membership. Product-wide role authorization and Laravel policy classes are not present.
+- **Core workflow data:** client, project, and task schema, models, factories, and demo seed data exist. Their APIs and user workflows are not implemented.
+- **Collaboration data:** task comments and activity log schema, models, factories, seed data, and relationships exist. Collaboration APIs and product behavior are not implemented.
+- **Frontend tooling:** Vite and Tailwind CSS are configured, but the repository does not contain a React/TypeScript application or WorkFlow Hub frontend.
+
+### Planned
+
+- Ownership transfer for organizations.
+- Client, project, and task APIs and workflows.
+- Project-level and task-level authorization.
+- Comment and activity history workflows.
+- Dashboard and notifications.
+- A React and TypeScript frontend integrated with the API.
+- Release and deployment preparation.
+
+## Technology Stack
+
+| Area | Technology |
+|---|---|
+| Backend | PHP `^8.3`, Laravel `^13.17` |
+| Authentication | Laravel Sanctum `^4.0` with stateful API/session support |
+| Persistence | Laravel Eloquent and migrations |
+| Database | MySQL is the documented target; the example environment defaults to SQLite |
+| Testing | PHPUnit `^12.5.12`; test configuration uses in-memory SQLite |
+| Frontend asset tooling | Vite `^8.0.0`, Laravel Vite plugin `^3.1`, Tailwind CSS `^4.0.0` |
+| Dependency management | Composer and npm |
+
+The repository does not currently include React or TypeScript dependencies.
+
+## Architecture and Engineering Decisions
+
+- **Laravel monolith:** the application is a single Laravel backend with the standard Laravel directory layout. Project architecture documentation describes the intended design as a modular monolith; the current code does not use separate domain-module packages.
+- **Versioned REST API:** API routes are grouped under `/api/v1`. Authentication and organization workflows are implemented; other product resources remain planned.
+- **Shared database tenancy:** organizations are represented in a shared schema. Organization-owned models such as clients and projects have an `organization_id`; membership rows associate users with organizations.
+- **Scoped access checks:** organization retrieval is scoped through the authenticated user’s active memberships. Membership management controllers check for an active owner and scope membership lookup to the selected organization. These protections apply to the implemented organization routes; the repository does not yet provide client, project, or task endpoints whose tenant isolation could be assessed.
+- **Authorization approach in current code:** owner role and membership status checks are performed in controllers. No Laravel policy classes were found.
+- **Database integrity:** migrations define foreign keys and a unique organization/user membership pair. Organization creation is transactional. Member removal, suspension, and reactivation use transactions and lock the organization row.
+- **API responses:** responses commonly include a `message` and sometimes `data`; response shapes vary by endpoint.
+- **SPA authentication support:** Sanctum stateful API middleware is enabled, and authentication tests cover the SPA flow.
+
+## Project Structure
+
+```text
+.
+├── app/
+│   ├── Http/
+│   │   ├── Controllers/Api/V1/
+│   │   ├── Requests/Api/V1/
+│   │   └── Resources/Api/V1/
+│   ├── Models/
+│   └── Services/Auth/
+├── database/
+│   ├── factories/
+│   ├── migrations/
+│   └── seeders/
+├── docs/
+│   ├── architecture/
+│   └── product/
+├── resources/
+│   ├── css/
+│   ├── js/
+│   └── views/
+├── routes/
+├── tests/
+│   ├── Feature/Api/V1/
+│   └── Unit/
+├── composer.json
+├── package.json
+└── phpunit.xml
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## API Overview
 
-## Contributing
+The following routes are registered in `routes/api.php`. Routes marked authenticated use `auth:sanctum`.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Method | Endpoint | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/user` | Authenticated | Return the current user. |
+| `POST` | `/api/v1/register` | Public | Register and start a session. |
+| `POST` | `/api/v1/login` | Public | Authenticate with email and password. |
+| `POST` | `/api/v1/logout` | Authenticated | End the current session. |
+| `POST` | `/api/v1/organizations` | Authenticated | Create an organization. |
+| `GET` | `/api/v1/organizations` | Authenticated | List active organizations for the current user. |
+| `GET` | `/api/v1/organizations/{organization}` | Authenticated | Retrieve an accessible organization. |
+| `PATCH` | `/api/v1/organizations/{organization}` | Authenticated | Update an accessible organization. |
+| `GET` | `/api/v1/organizations/{organization}/members` | Authenticated | List organization members; requires an active owner. |
+| `POST` | `/api/v1/organizations/{organization}/members` | Authenticated | Invite an existing user; requires an active owner. |
+| `DELETE` | `/api/v1/organizations/{organization}/members/{membership}` | Authenticated | Remove a member or cancel an invitation; requires an active owner. |
+| `PATCH` | `/api/v1/organizations/{organization}/members/{membership}/suspend` | Authenticated | Suspend an active membership; requires an active owner. |
+| `PATCH` | `/api/v1/organizations/{organization}/members/{membership}/reactivate` | Authenticated | Reactivate a suspended membership; requires an active owner. |
+| `GET` | `/api/v1/my/invitations` | Authenticated | List the current user’s pending invitations. |
+| `POST` | `/api/v1/my/invitations/{membership}/accept` | Authenticated | Accept the current user’s pending invitation. |
+| `DELETE` | `/api/v1/my/invitations/{membership}/decline` | Authenticated | Decline the current user’s pending invitation. |
 
-## Code of Conduct
+No client, project, task, comment, dashboard, notification, or ownership-transfer endpoints are currently registered. Laravel’s `/up` health route is configured separately from the API.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Installation and Setup
 
-## Security Vulnerabilities
+### Prerequisites
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+- PHP 8.3 or later compatible with the project’s `^8.3` constraint.
+- Composer.
+- Node.js and npm for building the Vite assets.
+- A database supported by the Laravel database configuration. MySQL is the documented application target; the example environment defaults to SQLite.
 
-## License
+### Get the source
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```bash
+git clone <repository-url>
+cd workflow-hub
+```
+
+Replace `<repository-url>` with the repository’s actual clone URL.
+
+### Install dependencies
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+```
+
+Configure the local database connection in `.env` for the database you intend to use. Do not use a production database for local development or tests.
+
+### Create the database schema
+
+```bash
+php artisan migrate
+```
+
+To load the repository’s demo organization and sample records:
+
+```bash
+php artisan db:seed
+```
+
+### Start the backend
+
+```bash
+php artisan serve
+```
+
+The Laravel application will use its configured local address. The API routes are under `/api/v1`.
+
+### Build frontend assets
+
+The repository includes Vite and Tailwind asset tooling. It does not currently include a React/TypeScript frontend.
+
+```bash
+npm install
+npm run dev
+```
+
+To build the assets:
+
+```bash
+npm run build
+```
+
+## Testing
+
+PHPUnit is configured with `Unit` and `Feature` test suites. Database-backed tests use Laravel’s `RefreshDatabase` trait and the in-memory SQLite connection configured in `phpunit.xml`.
+
+Run the suite with:
+
+```bash
+php artisan test
+```
+
+Existing tests cover authentication and Sanctum SPA behavior, organization management, organization membership and invitation workflows, database factories and seeding, and the login rate limiter. The suite was not run while preparing this documentation.
+
+## Development Roadmap
+
+| Area | Current status |
+|---|---|
+| Foundation | Laravel application, migrations, factories, seeders, and PHPUnit configuration are present. |
+| Authentication | Registration, login, logout, Sanctum protection, and login rate limiting are implemented; password reset and profile management remain outstanding. |
+| Organizations | Organization create, list, view, and update endpoints are implemented. |
+| Membership management | Invitation, cancellation/removal, suspension, reactivation, and personal invitation acceptance/decline are implemented. Ownership transfer remains to be implemented. |
+| Authorization | Owner checks exist for selected organization operations. Consistent role authorization across all product resources remains outstanding. |
+| Core workflows | Client, project, and task database models exist; their API workflows remain to be built. |
+| Collaboration | Comment and activity data structures exist; their API workflows remain to be built. |
+| Frontend integration | Planned; Vite and Tailwind tooling are present, but no React/TypeScript application or WorkFlow Hub frontend is included. |
+| Release preparation | Deployment and release configuration are not documented as complete in this repository. |
+
+## License and Contributions
+
+No LICENSE file is currently included. The Composer package metadata declares MIT, but the repository's distribution license should be formally established by adding the appropriate LICENSE file.
+
+No contribution guide or contribution policy was found in the repository.
