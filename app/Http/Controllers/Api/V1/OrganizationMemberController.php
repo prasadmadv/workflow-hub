@@ -85,7 +85,6 @@ class OrganizationMemberController extends Controller
         ], 201);
     }
 
-
     public function destroy(Request $request, string $organizationId, string $membershipId)
     {
         return DB::transaction(function () use ($request, $organizationId, $membershipId) {
@@ -144,5 +143,66 @@ class OrganizationMemberController extends Controller
         });
     }
 
+    public function suspend(Request $request, string $organizationId, string $membershipId)
+    {
+        return DB::transaction(function () use ($request, $organizationId, $membershipId) {
+
+            // Lock organization row
+            $organization = Organization::query()
+                ->whereKey($organizationId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            // Verify requester is an active owner
+            $request->user()->organizationMemberships()
+                ->where('organization_id', $organization->id)
+                ->where('status', 'active')
+                ->where('role', 'owner')
+                ->firstOrFail();
+
+            // Find membership within this organization
+            $membershipToSuspend = $organization->members()
+                ->where('id', $membershipId)
+                ->firstOrFail();
+
+            // Prevent self-suspension
+            if ((string) $membershipToSuspend->user_id === (string) $request->user()->id) {
+                throw ValidationException::withMessages([
+                    'membership' => 'You cannot suspend your own membership',
+                ]);
+            }
+
+            // Only active memberships can be suspended
+            if ($membershipToSuspend->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'membership' => 'Only active memberships can be suspended.',
+                ]);
+            }
+
+            // Protect the last active owner
+            if (
+                $membershipToSuspend->role === 'owner' &&
+                $membershipToSuspend->status === 'active'
+            ) {
+                $activeOwnersCount = $organization->members()
+                    ->where('status', 'active')
+                    ->where('role', 'owner')
+                    ->count();
+
+                if ($activeOwnersCount === 1) {
+                    throw ValidationException::withMessages([
+                        'membership' => 'You cannot suspend the last active owner of an organization.',
+                    ]);
+                }
+            }
+
+            $membershipToSuspend->status = 'suspended';
+            $membershipToSuspend->save();
+
+            return response()->json([
+                'message' => 'Membership suspended successfully',
+            ]);
+        });
+    }
 
 }
