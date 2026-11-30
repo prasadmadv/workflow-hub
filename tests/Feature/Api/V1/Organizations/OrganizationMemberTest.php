@@ -58,7 +58,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_manager_cannot_list_organization_members(): void
+    public function test_active_manager_can_list_organization_members(): void
     {
         $user = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -71,7 +71,9 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($user);
         $this->getJson('/api/v1/organizations/'.$organization->id.'/members')
-        ->assertNotFound();
+        ->assertOk()
+        ->assertJsonPath('message', 'Organization members retrieved successfully')
+        ->assertJsonCount(1, 'data');
 
     }
 
@@ -206,7 +208,7 @@ class OrganizationMemberTest extends TestCase
 
     }
 
-    public function test_active_manager_cannot_invite(): void
+    public function test_active_manager_can_invite_existing_registered_user(): void
     {
         $manager = User::factory()->create();
         $invitedMember = User::factory()->create();
@@ -222,11 +224,19 @@ class OrganizationMemberTest extends TestCase
         $this->actingAs($manager);
         $this->postJson('/api/v1/organizations/'.$organization->id.'/members',[
             'email' => $invitedMember->email
-        ])->assertNotFound();
+        ])
+            ->assertCreated()
+            ->assertJsonPath('message', 'User invitation created successfully')
+            ->assertJsonPath('data.user_id', $invitedMember->id)
+            ->assertJsonPath('data.role', 'member')
+            ->assertJsonPath('data.status', 'invited');
 
-        $this->assertDatabaseMissing('organization_members', [
+        $this->assertDatabaseHas('organization_members', [
             'organization_id' => $organization->id,
             'user_id' => $invitedMember->id,
+            'role' => 'member',
+            'status' => 'invited',
+            'joined_at' => null,
         ]);
 
     }
@@ -442,7 +452,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_manager_cannot_remove_an_active_membership(): void
+    public function test_active_manager_can_remove_an_active_member(): void
     {
         $manager = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -463,15 +473,14 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($manager);
         $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id)
-            ->assertNotFound();
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership removed successfully');
 
-        $this->assertDatabaseCount('organization_members', 2)
-            ->assertDatabaseHas('organization_members', [
-                'id' => $membership->id,
-                'user_id' => $member->id,
-                'organization_id' => $organization->id,
-                'status' => 'active',
-            ]);
+        $this->assertDatabaseMissing('organization_members', [
+            'id' => $membership->id,
+            'user_id' => $member->id,
+            'organization_id' => $organization->id,
+        ]);
 
         $this->assertDatabaseHas('users', [
             'id' => $member->id,
@@ -639,7 +648,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_owner_cannot_remove_their_own_membership_when_they_are_the_last_active_owner(): void
+    public function test_owner_cannot_remove_their_own_membership(): void
     {
         $owner = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -653,8 +662,7 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($owner);
         $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$ownerMembership->id)
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['membership']);
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $ownerMembership->id,
@@ -666,7 +674,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_owner_can_remove_another_owner_when_an_active_owner_remains(): void
+    public function test_active_owner_cannot_remove_another_owner(): void
     {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();
@@ -679,20 +687,25 @@ class OrganizationMemberTest extends TestCase
             'status' => 'active',
             'joined_at' => $ownerJoinedAt,
         ]);
+        $otherOwnerJoinedAt = now()->subDays(5);
         $otherOwnerMembership = $organization->members()->create([
             'user_id' => $otherOwner->id,
             'role' => 'owner',
             'status' => 'active',
-            'joined_at' => now()->subDays(5),
+            'joined_at' => $otherOwnerJoinedAt,
         ]);
 
         $this->actingAs($owner);
         $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$otherOwnerMembership->id)
-            ->assertOk()
-            ->assertJsonPath('message', 'Membership removed successfully');
+            ->assertForbidden();
 
-        $this->assertDatabaseMissing('organization_members', [
+        $this->assertDatabaseHas('organization_members', [
             'id' => $otherOwnerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $otherOwner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $otherOwnerJoinedAt,
         ]);
         $this->assertDatabaseHas('organization_members', [
             'id' => $ownerMembership->id,
@@ -814,9 +827,7 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($owner);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$ownerMembership->id.'/suspend')
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['membership'])
-            ->assertJsonPath('errors.membership.0', 'You cannot suspend your own membership');
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $ownerMembership->id,
@@ -828,7 +839,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_manager_cannot_suspend_a_member(): void
+    public function test_active_manager_can_suspend_a_member(): void
     {
         $manager = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -850,14 +861,15 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($manager);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/suspend')
-            ->assertNotFound();
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership suspended successfully');
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $membership->id,
             'organization_id' => $organization->id,
             'user_id' => $member->id,
             'role' => 'member',
-            'status' => 'active',
+            'status' => 'suspended',
             'joined_at' => $joinedAt,
         ]);
     }
@@ -884,7 +896,7 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($member);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$targetMembership->id.'/suspend')
-            ->assertNotFound();
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $targetMembership->id,
@@ -1027,7 +1039,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_owner_can_suspend_another_owner_when_an_active_owner_remains(): void
+    public function test_active_owner_cannot_suspend_another_owner(): void
     {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();
@@ -1050,15 +1062,14 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($owner);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$otherOwnerMembership->id.'/suspend')
-            ->assertOk()
-            ->assertJsonPath('message', 'Membership suspended successfully');
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $otherOwnerMembership->id,
             'organization_id' => $organization->id,
             'user_id' => $otherOwner->id,
             'role' => 'owner',
-            'status' => 'suspended',
+            'status' => 'active',
             'joined_at' => $otherOwnerJoinedAt,
         ]);
         $this->assertDatabaseHas('organization_members', [
@@ -1148,9 +1159,7 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($owner);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$ownerMembership->id.'/reactivate')
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['membership'])
-            ->assertJsonPath('errors.membership.0', 'You cannot reactivate your own membership');
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $ownerMembership->id,
@@ -1162,7 +1171,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_manager_cannot_reactivate_a_member(): void
+    public function test_active_manager_can_reactivate_a_suspended_member(): void
     {
         $manager = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -1184,14 +1193,15 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($manager);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id.'/reactivate')
-            ->assertNotFound();
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership reactivated successfully');
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $membership->id,
             'organization_id' => $organization->id,
             'user_id' => $member->id,
             'role' => 'member',
-            'status' => 'suspended',
+            'status' => 'active',
             'joined_at' => $joinedAt,
         ]);
     }
@@ -1218,7 +1228,7 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($member);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$targetMembership->id.'/reactivate')
-            ->assertNotFound();
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $targetMembership->id,
@@ -1361,7 +1371,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_owner_can_reactivate_another_suspended_owner(): void
+    public function test_active_owner_cannot_reactivate_another_suspended_owner(): void
     {
         $owner = User::factory()->create();
         $otherOwner = User::factory()->create();
@@ -1384,15 +1394,14 @@ class OrganizationMemberTest extends TestCase
 
         $this->actingAs($owner);
         $this->patchJson('/api/v1/organizations/'.$organization->id.'/members/'.$otherOwnerMembership->id.'/reactivate')
-            ->assertOk()
-            ->assertJsonPath('message', 'Membership reactivated successfully');
+            ->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $otherOwnerMembership->id,
             'organization_id' => $organization->id,
             'user_id' => $otherOwner->id,
             'role' => 'owner',
-            'status' => 'active',
+            'status' => 'suspended',
             'joined_at' => $otherOwnerJoinedAt,
         ]);
         $this->assertDatabaseHas('organization_members', [
@@ -1678,7 +1687,7 @@ class OrganizationMemberTest extends TestCase
         $this->actingAs($manager);
         $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
             'new_owner_id' => $member->id,
-        ])->assertNotFound();
+        ])->assertForbidden();
 
         $this->assertDatabaseHas('organization_members', [
             'id' => $ownerMembership->id,

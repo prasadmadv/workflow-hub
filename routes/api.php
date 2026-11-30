@@ -26,7 +26,7 @@ Route::middleware('auth:sanctum')->group(function(){
     // Membership management
     Route::get('/v1/organizations/{organization}/members', [OrganizationMemberController::class, 'index']);
     Route::post('/v1/organizations/{organization}/members', [OrganizationMemberController::class, 'store']);
-    Route::delete('/v1/organizations/{organization}/members/{membership}/', [OrganizationMemberController::class, 'destroy']);
+    Route::delete('/v1/organizations/{organization}/members/{membership}', [OrganizationMemberController::class, 'destroy']);
     Route::patch('/v1/organizations/{organization}/members/{membership}/suspend', [OrganizationMemberController::class, 'suspend']);
     Route::patch('/v1/organizations/{organization}/members/{membership}/reactivate', [OrganizationMemberController::class, 'reactivate']);
     Route::post('/v1/organizations/{organization}/transfer-ownership', [OrganizationMemberController::class, 'transfer']);

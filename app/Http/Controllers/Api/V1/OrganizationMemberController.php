@@ -15,14 +15,15 @@ class OrganizationMemberController extends Controller
 {
     public function index(Request $request, string $organizationId)
     {
-        $userOwnerMembership = $request->user()
+        $userMembership = $request->user()
             ->organizationMemberships()
-            ->where('role', 'owner')
             ->where('status', 'active')
             ->where('organization_id', $organizationId)
             ->firstOrFail();
 
-        $organizationMemberships = $userOwnerMembership->organization->members()
+        $this->authorize('viewMembers', $userMembership->organization);
+
+        $organizationMemberships = $userMembership->organization->members()
             ->with(['user:id,name,email'])
             ->get();
 
@@ -35,16 +36,16 @@ class OrganizationMemberController extends Controller
     public function store(StoreOrganizationMemberRequest $request, string $organizationId)
     {
         // 1. Verify that the authenticated user is an active owner
-        $ownerMembership = $request->user()
+        $userMembership = $request->user()
             ->organizationMemberships()
             ->where('organization_id', $organizationId)
-            ->where('role', 'owner')
             ->where('status', 'active')
             ->firstOrFail();
 
+        $this->authorize('inviteMembers', $userMembership->organization);
 
         // 2. Retrieve the organization through the membership relationship
-        $organization = $ownerMembership->organization;
+        $organization = $userMembership->organization;
 
         // 3. Find the existing registered user
         $invitedUser = User::where('email', $request->validated('email'))
@@ -99,13 +100,14 @@ class OrganizationMemberController extends Controller
             $request->user()->organizationMemberships()
                 ->where('organization_id', $organization->id)
                 ->where('status', 'active')
-                ->where('role', 'owner')
                 ->firstOrFail();
 
             // Find membership within this organization
             $membershipToDelete = $organization->members()
                 ->where('id', $membershipId)
                 ->firstOrFail();
+
+            $this->authorize('remove', $membershipToDelete);
 
             // Prevent self-removal
             if ((string) $membershipToDelete->user_id === (string) $request->user()->id) {
@@ -157,13 +159,14 @@ class OrganizationMemberController extends Controller
             $request->user()->organizationMemberships()
                 ->where('organization_id', $organization->id)
                 ->where('status', 'active')
-                ->where('role', 'owner')
                 ->firstOrFail();
 
             // Find membership within this organization
             $membershipToSuspend = $organization->members()
                 ->where('id', $membershipId)
                 ->firstOrFail();
+
+            $this->authorize('suspend', $membershipToSuspend);
 
             // Prevent self-suspension
             if ((string) $membershipToSuspend->user_id === (string) $request->user()->id) {
@@ -219,13 +222,14 @@ class OrganizationMemberController extends Controller
             $request->user()->organizationMemberships()
                 ->where('organization_id', $organization->id)
                 ->where('status', 'active')
-                ->where('role', 'owner')
                 ->firstOrFail();
 
             // Find membership within this organization
             $membershipToReactivate = $organization->members()
                 ->where('id', $membershipId)
                 ->firstOrFail();
+
+            $this->authorize('reactivate', $membershipToReactivate);
 
             // Prevent self-reactivation
             if ((string) $membershipToReactivate->user_id === (string) $request->user()->id) {
@@ -267,12 +271,12 @@ class OrganizationMemberController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Verify requester is an active owner
             $requesterMembership = $user->organizationMemberships()
                 ->where('organization_id', $organization->id)
                 ->where('status', 'active')
-                ->where('role', 'owner')
                 ->firstOrFail();
+
+            $this->authorize('transferOwnership', $organization);
 
             // Find recipient membership within this organization
             $recipientMembership = $organization->members()

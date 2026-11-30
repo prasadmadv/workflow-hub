@@ -10,10 +10,10 @@ use Illuminate\Http\Request;
 use App\Models\Organization;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Psy\Util\Json;
 
 class OrganizationController extends Controller
 {
+
     private function generateUniqueSlug(string $name): string
     {
         $baseSlug = Str::slug($name) ?: 'organization';
@@ -81,11 +81,14 @@ class OrganizationController extends Controller
 
     public function show(Request $request, string $organizationId)
     {
+
         $organization = $request->user()
             ->organizations()
             ->where('organizations.id', $organizationId)
             ->wherePivot('status','active')
             ->firstOrFail();
+
+        $this->authorize('view', $organization);
 
         $organization->setAttribute('membership', [
             'status' => $organization->pivot->status,
@@ -106,6 +109,8 @@ class OrganizationController extends Controller
             ->where('organizations.id', $organizationId)
             ->wherePivot('status', 'active')
             ->firstOrFail();
+
+        $this->authorize('update', $organization);
 
         $organization->update($request->validated());
 
