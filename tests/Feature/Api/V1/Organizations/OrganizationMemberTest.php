@@ -428,7 +428,7 @@ class OrganizationMemberTest extends TestCase
         $this->actingAs($owner);
         $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$invitedMembership->id)
             ->assertOk()
-            ->assertJsonPath('message', 'Membership cancelled successfully');
+            ->assertJsonPath('message', 'Invitation cancelled successfully');
 
         $this->assertDatabaseCount('organization_members', 1)
             ->assertDatabaseMissing('organization_members', [
@@ -442,7 +442,7 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_active_manager_cannot_cancel_a_pending_invitation(): void
+    public function test_active_manager_cannot_remove_an_active_membership(): void
     {
         $manager = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -453,27 +453,28 @@ class OrganizationMemberTest extends TestCase
             'joined_at' => now()
         ]);
 
-        $invitedMember = User::factory()->create();
-        $invitedMembership = $organization->members()->create([
-            'user_id' => $invitedMember->id,
+        $member = User::factory()->create();
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
             'role' => 'member',
-            'status' => 'invited',
-            'joined_at' => null
+            'status' => 'active',
+            'joined_at' => now()
         ]);
 
         $this->actingAs($manager);
-        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$invitedMembership->id)
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id)
             ->assertNotFound();
 
         $this->assertDatabaseCount('organization_members', 2)
             ->assertDatabaseHas('organization_members', [
-                'id' => $invitedMembership->id,
-                'user_id' => $invitedMember->id,
+                'id' => $membership->id,
+                'user_id' => $member->id,
                 'organization_id' => $organization->id,
+                'status' => 'active',
             ]);
 
         $this->assertDatabaseHas('users', [
-            'id' => $invitedMember->id,
+            'id' => $member->id,
         ]);
     }
 
@@ -549,33 +550,34 @@ class OrganizationMemberTest extends TestCase
         ]);
     }
 
-    public function test_guest_cannot_cancel_a_pending_invitation(): void
+    public function test_guest_cannot_remove_an_active_membership(): void
     {
         $organization = Organization::factory()->create();
-        $invitedMember = User::factory()->create();
-        $invitedMembership = $organization->members()->create([
-            'user_id' => $invitedMember->id,
+        $member = User::factory()->create();
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
             'role' => 'member',
-            'status' => 'invited',
-            'joined_at' => null
+            'status' => 'active',
+            'joined_at' => now()
         ]);
 
-        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$invitedMembership->id)
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id)
             ->assertUnauthorized();
 
         $this->assertDatabaseCount('organization_members', 1)
             ->assertDatabaseHas('organization_members', [
-                'id' => $invitedMembership->id,
-                'user_id' => $invitedMember->id,
+                'id' => $membership->id,
+                'user_id' => $member->id,
                 'organization_id' => $organization->id,
+                'status' => 'active',
             ]);
 
         $this->assertDatabaseHas('users', [
-            'id' => $invitedMember->id,
+            'id' => $member->id,
         ]);
     }
 
-    public function test_owner_cannot_cancel_an_active_or_suspended_membership(): void
+    public function test_active_owner_can_remove_an_active_member_without_deleting_the_user_account(): void
     {
         $owner = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -586,42 +588,123 @@ class OrganizationMemberTest extends TestCase
             'joined_at' => now()
         ]);
 
-        $activeMember = User::factory()->create();
-        $activeMembership = $organization->members()->create([
-            'user_id' => $activeMember->id,
+        $member = User::factory()->create();
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
             'role' => 'member',
             'status' => 'active',
             'joined_at' => now()
         ]);
 
-        $suspendedMember = User::factory()->create();
-        $suspendedMembership = $organization->members()->create([
-            'user_id' => $suspendedMember->id,
+        $this->actingAs($owner);
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id)
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership removed successfully');
+
+        $this->assertDatabaseMissing('organization_members', [
+            'id' => $membership->id,
+        ]);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $member->id,
+        ]);
+    }
+
+    public function test_active_owner_can_remove_a_suspended_member(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()
+        ]);
+
+        $member = User::factory()->create();
+        $membership = $organization->members()->create([
+            'user_id' => $member->id,
             'role' => 'member',
             'status' => 'suspended',
             'joined_at' => now()
         ]);
 
         $this->actingAs($owner);
-        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$activeMembership->id)
-            ->assertNotFound();
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$membership->id)
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership removed successfully');
 
-        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$suspendedMembership->id)
-            ->assertNotFound();
-
-        $this->assertDatabaseCount('organization_members', 3)
-            ->assertDatabaseHas('organization_members', [
-                'id' => $activeMembership->id,
-                'user_id' => $activeMember->id,
-                'organization_id' => $organization->id,
-            ])->assertDatabaseHas('organization_members', [
-                'id' => $suspendedMembership->id,
-                'user_id' => $suspendedMember->id,
-                'organization_id' => $organization->id,
-            ]);
+        $this->assertDatabaseMissing('organization_members', [
+            'id' => $membership->id,
+        ]);
     }
 
-    public function test_cannot_cancel_membership_belonging_to_other_organization(): void
+    public function test_owner_cannot_remove_their_own_membership_when_they_are_the_last_active_owner(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $joinedAt = now()->subDays(10);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+
+        $this->actingAs($owner);
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$ownerMembership->id)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['membership']);
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $joinedAt,
+        ]);
+    }
+
+    public function test_active_owner_can_remove_another_owner_when_an_active_owner_remains(): void
+    {
+        $owner = User::factory()->create();
+        $otherOwner = User::factory()->create();
+        $organization = Organization::factory()->create();
+
+        $ownerJoinedAt = now()->subDays(10);
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+        $otherOwnerMembership = $organization->members()->create([
+            'user_id' => $otherOwner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(5),
+        ]);
+
+        $this->actingAs($owner);
+        $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$otherOwnerMembership->id)
+            ->assertOk()
+            ->assertJsonPath('message', 'Membership removed successfully');
+
+        $this->assertDatabaseMissing('organization_members', [
+            'id' => $otherOwnerMembership->id,
+        ]);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => $ownerJoinedAt,
+        ]);
+    }
+
+    public function test_owner_cannot_remove_membership_belonging_to_another_organization(): void
     {
         $owner = User::factory()->create();
         $organization = Organization::factory()->create();
@@ -634,11 +717,12 @@ class OrganizationMemberTest extends TestCase
 
         $otherOrganization = Organization::factory()->create();
         $otherOrganizationMember = User::factory()->create();
+        $otherOrganizationMembershipJoinedAt = now();
         $otherOrganizationMembership = $otherOrganization->members()->create([
             'user_id' => $otherOrganizationMember->id,
             'role' => 'member',
-            'status' => 'invited',
-            'joined_at' => null
+            'status' => 'active',
+            'joined_at' => $otherOrganizationMembershipJoinedAt
         ]);
 
         $this->actingAs($owner);
@@ -650,14 +734,16 @@ class OrganizationMemberTest extends TestCase
                 'id' => $otherOrganizationMembership->id,
                 'user_id' => $otherOrganizationMember->id,
                 'organization_id' => $otherOrganization->id,
+                'status' => 'active',
+                'joined_at' => $otherOrganizationMembershipJoinedAt,
             ]);
     }
 
-    public function test_cannot_cancel_non_existent_membership(): void
+    public function test_owner_cannot_remove_a_non_existent_membership(): void
     {
         $owner = User::factory()->create();
         $organization = Organization::factory()->create();
-        $organization->members()->create([
+        $ownerMembership = $organization->members()->create([
             'user_id' => $owner->id,
             'role' => 'owner',
             'status' => 'active',
@@ -667,6 +753,14 @@ class OrganizationMemberTest extends TestCase
         $fakeMembershipId = 999999;
         $this->deleteJson('/api/v1/organizations/'.$organization->id.'/members/'.$fakeMembershipId)
             ->assertNotFound();
+
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+        ]);
     }
 
 # My Invitations

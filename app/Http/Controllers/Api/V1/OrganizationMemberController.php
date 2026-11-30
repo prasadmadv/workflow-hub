@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Models\User;
+use App\Models\Organization;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreOrganizationMemberRequest;
 use App\Http\Resources\Api\V1\OrganizationMemberResource;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\DB;
 
 class OrganizationMemberController extends Controller
 {
@@ -83,25 +85,64 @@ class OrganizationMemberController extends Controller
         ], 201);
     }
 
-    public function cancel(Request $request, string $organizationId, string $membershipId)
+
+    public function destroy(Request $request, string $organizationId, string $membershipId)
     {
-        $userOwnerMembership = $request->user()->organizationMemberships()
-            ->where('organization_id', $organizationId)
-            ->where('status', 'active')
-            ->where('role', 'owner')
-            ->firstOrFail();
+        return DB::transaction(function () use ($request, $organizationId, $membershipId) {
 
-        $organization = $userOwnerMembership->organization;
+            // Lock organization row
+            $organization = Organization::query()
+                ->whereKey($organizationId)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $membership = $organization->members()
-            ->where('id', $membershipId)
-            ->where('status', 'invited')
-            ->firstOrFail();
+            // Verify requester is an active owner
+            $request->user()->organizationMemberships()
+                ->where('organization_id', $organization->id)
+                ->where('status', 'active')
+                ->where('role', 'owner')
+                ->firstOrFail();
 
-        $membership->delete();
+            // Find membership within this organization
+            $membershipToDelete = $organization->members()
+                ->where('id', $membershipId)
+                ->firstOrFail();
 
-        return response()->json([
-            'message' => 'Membership cancelled successfully'
-        ]);
+            // Prevent self-removal
+            if ((string) $membershipToDelete->user_id === (string) $request->user()->id) {
+                throw ValidationException::withMessages([
+                    'membership' => 'You cannot remove your own membership',
+                ]);
+            }
+
+            // Protect the last active owner
+            if (
+                $membershipToDelete->role === 'owner' &&
+                $membershipToDelete->status === 'active'
+            ) {
+                $activeOwnersCount = $organization->members()
+                    ->where('status', 'active')
+                    ->where('role', 'owner')
+                    ->count();
+
+                if ($activeOwnersCount === 1) {
+                    throw ValidationException::withMessages([
+                        'membership' => 'You cannot remove the last active owner of an organization.',
+                    ]);
+                }
+            }
+
+            $isInvitation = $membershipToDelete->status === 'invited';
+
+            $membershipToDelete->delete();
+
+            return response()->json([
+                'message' => $isInvitation
+                    ? 'Invitation cancelled successfully'
+                    : 'Membership removed successfully',
+            ]);
+        });
     }
+
+
 }
