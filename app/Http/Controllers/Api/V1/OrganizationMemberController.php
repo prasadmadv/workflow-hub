@@ -10,6 +10,7 @@ use App\Http\Resources\Api\V1\OrganizationMemberResource;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class OrganizationMemberController extends Controller
 {
@@ -47,18 +48,24 @@ class OrganizationMemberController extends Controller
         // 2. Retrieve the organization through the membership relationship
         $organization = $userMembership->organization;
 
-        // 3. Find the existing registered user
+        // 3. Validate user existence only after invitation authorization
+        Validator::make(
+            ['email' => $request->validated('email')],
+            ['email' => ['exists:users,email']]
+        )->validate();
+
+        // 4. Find the existing registered user
         $invitedUser = User::where('email', $request->validated('email'))
             ->firstOrFail();
 
-        // 4. Prevent self-invitation
+        // 5. Prevent self-invitation
         if ($invitedUser->id === $request->user()->id) {
             throw ValidationException::withMessages([
                 'email' => 'You cannot invite yourself',
             ]);
         }
 
-        // 5. Prevent duplicate memberships
+        // 6. Prevent duplicate memberships
         $membershipExists = $organization->members()
             ->where('user_id', $invitedUser->id)
             ->exists();
@@ -69,7 +76,7 @@ class OrganizationMemberController extends Controller
             ]);
         }
 
-        // 6. Create the invitation
+        // 7. Create the invitation
         $invitedMembership = $organization->members()->create([
             'user_id' => $invitedUser->id,
             'role' => 'member',
@@ -77,7 +84,7 @@ class OrganizationMemberController extends Controller
             'joined_at' => null,
         ]);
 
-        // 7. Return the newly created invitation
+        // 8. Return the newly created invitation
         return response()->json([
             'message' => 'User invitation created successfully',
             'data' => new OrganizationMemberResource(
@@ -257,7 +264,7 @@ class OrganizationMemberController extends Controller
     public function transfer(Request $request, string $organizationId)
     {
         $validated = $request->validate([
-            'new_owner_id' => ['required', 'integer', 'exists:users,id'],
+            'new_owner_id' => ['required', 'integer'],
         ]);
 
         $newOwnerId = $validated['new_owner_id'];
@@ -277,6 +284,11 @@ class OrganizationMemberController extends Controller
                 ->firstOrFail();
 
             $this->authorize('transferOwnership', $organization);
+
+            Validator::make(
+                ['new_owner_id' => $newOwnerId],
+                ['new_owner_id' => ['exists:users,id']]
+            )->validate();
 
             // Find recipient membership within this organization
             $recipientMembership = $organization->members()

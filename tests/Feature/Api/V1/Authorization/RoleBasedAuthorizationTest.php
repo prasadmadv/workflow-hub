@@ -145,15 +145,23 @@ class RoleBasedAuthorizationTest extends TestCase
             'joined_at' => null,
         ]);
 
+        $membershipStateBeforeDeniedInvites = $this->organizationMembershipSnapshot($organization);
         $this->actingAs($member);
         $this->postJson('/api/v1/organizations/'.$organization->id.'/members', [
             'email' => $memberInvitee->email,
+        ])->assertForbidden();
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/members', [
+            'email' => 'unregistered_email@test.com',
         ])->assertForbidden();
 
         $this->assertDatabaseMissing('organization_members', [
             'organization_id' => $organization->id,
             'user_id' => $memberInvitee->id,
         ]);
+        $this->assertSame(
+            $membershipStateBeforeDeniedInvites,
+            $this->organizationMembershipSnapshot($organization)
+        );
     }
 
     public function test_manager_can_remove_an_active_member(): void
@@ -284,6 +292,9 @@ class RoleBasedAuthorizationTest extends TestCase
             $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
                 'new_owner_id' => $targetMembership->user_id,
             ])->assertForbidden();
+            $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+                'new_owner_id' => 999999,
+            ])->assertForbidden();
 
             $this->assertSame(
                 $membershipStateBefore,
@@ -320,6 +331,9 @@ class RoleBasedAuthorizationTest extends TestCase
 
         $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
             'new_owner_id' => $memberMembership->user_id,
+        ])->assertUnauthorized();
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => 999999,
         ])->assertUnauthorized();
 
         $this->assertSame(

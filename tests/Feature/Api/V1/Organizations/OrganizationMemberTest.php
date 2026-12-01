@@ -239,6 +239,13 @@ class OrganizationMemberTest extends TestCase
             'joined_at' => null,
         ]);
 
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/members', [
+            'email' => 'unregistered_email@test.com',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->assertDatabaseCount('organization_members', 2);
     }
 
     public function test_suspended_owner_cannot_invite_existing_registered_user(): void
@@ -398,6 +405,7 @@ class OrganizationMemberTest extends TestCase
     public function test_guest_cannot_invite_user(): void
     {
         $owner = User::factory()->create();
+        $registeredInvitee = User::factory()->create();
         $organization = Organization::factory()->create();
         $organization->members()->create([
             'user_id' => $owner->id,
@@ -405,6 +413,10 @@ class OrganizationMemberTest extends TestCase
             'status' => 'active',
             'joined_at' => now()
         ]);
+
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/members',[
+            'email' => $registeredInvitee->email
+        ])->assertUnauthorized();
 
         $this->postJson('/api/v1/organizations/'.$organization->id.'/members',[
             'email' => 'unregistered_email@test.com'
@@ -1624,6 +1636,34 @@ class OrganizationMemberTest extends TestCase
             'organization_id' => $otherOrganization->id,
             'user_id' => $otherMember->id,
             'role' => 'member',
+            'status' => 'active',
+        ]);
+    }
+
+    public function test_active_owner_receives_validation_error_for_nonexistent_transfer_user_id(): void
+    {
+        $owner = User::factory()->create();
+        $organization = Organization::factory()->create();
+        $ownerMembership = $organization->members()->create([
+            'user_id' => $owner->id,
+            'role' => 'owner',
+            'status' => 'active',
+            'joined_at' => now()->subDays(20),
+        ]);
+
+        $this->actingAs($owner);
+        $this->postJson('/api/v1/organizations/'.$organization->id.'/transfer-ownership', [
+            'new_owner_id' => 999999,
+        ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['new_owner_id']);
+
+        $this->assertDatabaseCount('organization_members', 1);
+        $this->assertDatabaseHas('organization_members', [
+            'id' => $ownerMembership->id,
+            'organization_id' => $organization->id,
+            'user_id' => $owner->id,
+            'role' => 'owner',
             'status' => 'active',
         ]);
     }
