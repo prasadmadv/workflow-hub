@@ -2,11 +2,13 @@
 
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\MyInvitationController;
 use App\Http\Controllers\Api\V1\OrganizationController;
 use App\Http\Controllers\Api\V1\OrganizationMemberController;
 use App\Http\Controllers\Api\V1\OrganizationClientController;
+use App\Http\Controllers\Api\V1\ProjectController;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -15,7 +17,7 @@ Route::get('/user', function (Request $request) {
 Route::post('/v1/register', [AuthController::class, 'register']);
 Route::post('/v1/login', [AuthController::class, 'login']);
 
-Route::middleware('auth:sanctum')->group(function(){
+Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/logout', [AuthController::class, 'logout']);
 
     // Organization management
@@ -23,6 +25,13 @@ Route::middleware('auth:sanctum')->group(function(){
     Route::get('/v1/organizations', [OrganizationController::class, 'index']);
     Route::get('/v1/organizations/{organization}', [OrganizationController::class, 'show']);
     Route::patch('/v1/organizations/{organization}', [OrganizationController::class, 'update']);
+
+    // Project management
+    Route::get('/v1/organizations/{organization}/projects', [ProjectController::class, 'index']);
+    Route::get('/v1/organizations/{organization}/projects/{project}', [ProjectController::class, 'show']);
+    Route::post('/v1/organizations/{organization}/projects', [ProjectController::class, 'store']);
+    Route::patch('/v1/organizations/{organization}/projects/{project}', [ProjectController::class, 'update']);
+    Route::delete('/v1/organizations/{organization}/projects/{project}', [ProjectController::class, 'destroy']);
 
     // Client management
     Route::get('/v1/organizations/{organization}/clients', [OrganizationClientController::class, 'index']);

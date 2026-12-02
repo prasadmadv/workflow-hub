@@ -7,6 +7,7 @@ use App\Http\Requests\Api\V1\StoreClientRequest;
 use App\Http\Requests\Api\V1\UpdateClientRequest;
 use App\Http\Resources\Api\V1\ClientResource;
 use App\Models\Organization;
+use App\Models\Client;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 
@@ -29,7 +30,7 @@ class OrganizationClientController extends Controller
         $organization = $this->activeOrganization($request, $organizationId);
         $client = $organization->clients()->whereKey($clientId)->firstOrFail();
 
-        $this->authorize('view', $organization);
+        $this->authorize('view', $client);
 
         return response()->json([
             'message' => 'Client retrieved successfully',
@@ -41,7 +42,7 @@ class OrganizationClientController extends Controller
     {
         $organization = $this->activeOrganization($request, $organizationId);
 
-        $this->authorize('update', $organization);
+        $this->authorize('create', [Client::class, $organization]);
 
         $client = $organization->clients()->create($request->validated());
 
@@ -56,7 +57,7 @@ class OrganizationClientController extends Controller
         $organization = $this->activeOrganization($request, $organizationId);
         $client = $organization->clients()->whereKey($clientId)->firstOrFail();
 
-        $this->authorize('update', $organization);
+        $this->authorize('update', $client);
 
         $client->update($request->validated());
 
@@ -71,7 +72,7 @@ class OrganizationClientController extends Controller
         $organization = $this->activeOrganization($request, $organizationId);
         $client = $organization->clients()->whereKey($clientId)->firstOrFail();
 
-        $this->authorize('update', $organization);
+        $this->authorize('delete', $client);
 
         if ($client->projects()->withTrashed()->exists()) {
             return $this->projectReferenceConflict();
