@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\OrganizationController;
 use App\Http\Controllers\Api\V1\OrganizationMemberController;
 use App\Http\Controllers\Api\V1\OrganizationClientController;
 use App\Http\Controllers\Api\V1\ProjectController;
+use App\Http\Controllers\Api\V1\ProjectMemberController;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -32,6 +33,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/organizations/{organization}/projects', [ProjectController::class, 'store']);
     Route::patch('/v1/organizations/{organization}/projects/{project}', [ProjectController::class, 'update']);
     Route::delete('/v1/organizations/{organization}/projects/{project}', [ProjectController::class, 'destroy']);
+    Route::get('/v1/organizations/{organization}/projects/{project}/members', [ProjectMemberController::class, 'index']);
+    Route::post('/v1/organizations/{organization}/projects/{project}/members', [ProjectMemberController::class, 'store']);
+    Route::delete('/v1/organizations/{organization}/projects/{project}/members/{user}', [ProjectMemberController::class, 'destroy']);
 
     // Client management
     Route::get('/v1/organizations/{organization}/clients', [OrganizationClientController::class, 'index']);
