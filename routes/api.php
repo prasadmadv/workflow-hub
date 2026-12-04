@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\OrganizationClientController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectMemberController;
 use App\Http\Controllers\Api\V1\TaskController;
+use App\Http\Controllers\Api\V1\TaskAssigneeController;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -34,6 +35,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/organizations/{organization}/projects/{project}/tasks', [TaskController::class, 'store']);
     Route::patch('/v1/organizations/{organization}/projects/{project}/tasks/{task}', [TaskController::class, 'update']);
     Route::delete('/v1/organizations/{organization}/projects/{project}/tasks/{task}', [TaskController::class, 'destroy']);
+    Route::get('/v1/organizations/{organization}/projects/{project}/tasks/{task}/assignees', [TaskAssigneeController::class, 'index']);
+    Route::post('/v1/organizations/{organization}/projects/{project}/tasks/{task}/assignees', [TaskAssigneeController::class, 'store']);
+    Route::delete('/v1/organizations/{organization}/projects/{project}/tasks/{task}/assignees/{user}', [TaskAssigneeController::class, 'destroy']);
 
     // Project management
     Route::get('/v1/organizations/{organization}/projects', [ProjectController::class, 'index']);
