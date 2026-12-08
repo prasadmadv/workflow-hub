@@ -1,17 +1,17 @@
 <?php
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Route;
-
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\MyInvitationController;
+use App\Http\Controllers\Api\V1\OrganizationClientController;
 use App\Http\Controllers\Api\V1\OrganizationController;
 use App\Http\Controllers\Api\V1\OrganizationMemberController;
-use App\Http\Controllers\Api\V1\OrganizationClientController;
 use App\Http\Controllers\Api\V1\ProjectController;
 use App\Http\Controllers\Api\V1\ProjectMemberController;
-use App\Http\Controllers\Api\V1\TaskController;
 use App\Http\Controllers\Api\V1\TaskAssigneeController;
+use App\Http\Controllers\Api\V1\TaskCommentController;
+use App\Http\Controllers\Api\V1\TaskController;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/user', function (Request $request) {
     return $request->user();
@@ -23,11 +23,11 @@ Route::post('/v1/login', [AuthController::class, 'login']);
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/v1/logout', [AuthController::class, 'logout']);
 
-    // Organization management
-    Route::post('/v1/organizations', [OrganizationController::class, 'store']);
-    Route::get('/v1/organizations', [OrganizationController::class, 'index']);
-    Route::get('/v1/organizations/{organization}', [OrganizationController::class, 'show']);
-    Route::patch('/v1/organizations/{organization}', [OrganizationController::class, 'update']);
+    // Comment management
+    Route::get('/v1/organizations/{organization}/projects/{project}/tasks/{task}/comments', [TaskCommentController::class, 'index']);
+    Route::post('/v1/organizations/{organization}/projects/{project}/tasks/{task}/comments', [TaskCommentController::class, 'store']);
+    Route::patch('/v1/organizations/{organization}/projects/{project}/tasks/{task}/comments/{comment}', [TaskCommentController::class, 'update']);
+    Route::delete('/v1/organizations/{organization}/projects/{project}/tasks/{task}/comments/{comment}', [TaskCommentController::class, 'destroy']);
 
     // Task management
     Route::get('/v1/organizations/{organization}/projects/{project}/tasks', [TaskController::class, 'index']);
@@ -56,7 +56,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/v1/organizations/{organization}/clients/{client}', [OrganizationClientController::class, 'update']);
     Route::delete('/v1/organizations/{organization}/clients/{client}', [OrganizationClientController::class, 'destroy']);
 
-    // Membership management
+    // Organization management
+    Route::post('/v1/organizations', [OrganizationController::class, 'store']);
+    Route::get('/v1/organizations', [OrganizationController::class, 'index']);
+    Route::get('/v1/organizations/{organization}', [OrganizationController::class, 'show']);
+    Route::patch('/v1/organizations/{organization}', [OrganizationController::class, 'update']);
+
+    // Organization Membership management
     Route::get('/v1/organizations/{organization}/members', [OrganizationMemberController::class, 'index']);
     Route::post('/v1/organizations/{organization}/members', [OrganizationMemberController::class, 'store']);
     Route::delete('/v1/organizations/{organization}/members/{membership}', [OrganizationMemberController::class, 'destroy']);
